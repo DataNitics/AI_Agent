@@ -1,0 +1,147 @@
+[
+  {
+    "name": "search_campus_events",
+    "description": "Search public campus events by city, date, and topic. Use this when the user asks for events to attend, not when they want to register or save a shortlist.",
+    "risk": "low",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string",
+          "description": "Indian city name, for example Bengaluru, Pune, Delhi, or Jaipur."
+        },
+        "date": {
+          "type": "string",
+          "description": "Date in YYYY-MM-DD format."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Event topic, for example AI, web3, design, finance, or open source."
+        },
+        "max_results": {
+          "type": "integer",
+          "description": "Maximum number of events to return. Use 1 to 10."
+        }
+      },
+      "required": ["city", "date", "topic", "max_results"]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "description": "List of matching public events with event_id, title, date, venue, and source_url."
+        },
+        "error": {
+          "type": "string",
+          "description": "Empty string when successful, otherwise a short error message."
+        }
+      }
+    },
+    "example_call": {
+      "city": "Bengaluru",
+      "date": "2026-09-21",
+      "topic": "AI",
+      "max_results": 5
+    }
+  },
+  {
+    "name": "get_event_details",
+    "description": "Read the rules, fee, and registration deadline for one campus event. Use this after finding an event_id when the user asks for details or requirements.",
+    "risk": "low",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "description": "Unique identifier of the event returned by search_campus_events."
+        }
+      },
+      "required": ["event_id"]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "description": "Unique identifier of the event."
+        },
+        "title": {
+          "type": "string",
+          "description": "Official event title."
+        },
+        "rules": {
+          "type": "string",
+          "description": "Summary of eligibility and participation rules."
+        },
+        "fee": {
+          "type": "string",
+          "description": "Registration fee, or 'free' if there is no charge."
+        },
+        "deadline": {
+          "type": "string",
+          "description": "Registration deadline in YYYY-MM-DD format."
+        },
+        "error": {
+          "type": "string",
+          "description": "Empty string when successful, otherwise a short error message such as 'event not found'."
+        }
+      }
+    },
+    "example_call": {
+      "event_id": "evt_ai_clinic_001"
+    }
+  },
+  {
+    "name": "save_event_shortlist",
+    "description": "Save a named shortlist of campus event IDs for a student to review later. This is a write action; it does not register for any event, send messages, or process payments.",
+    "risk": "medium",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "student_name": {
+          "type": "string",
+          "description": "Name of the student owning the shortlist."
+        },
+        "list_name": {
+          "type": "string",
+          "description": "Short label for the shortlist, for example 'Weekend AI Events'."
+        },
+        "event_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "List of event IDs to save in the shortlist."
+        }
+      },
+      "required": ["student_name", "list_name", "event_ids"]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "shortlist_id": {
+          "type": "string",
+          "description": "Identifier of the saved shortlist, or empty string on failure."
+        },
+        "saved_count": {
+          "type": "integer",
+          "description": "Number of events stored in the shortlist."
+        },
+        "status": {
+          "type": "string",
+          "description": "Result status such as 'saved' or 'failed'."
+        },
+        "error": {
+          "type": "string",
+          "description": "Empty string when successful, otherwise a short error message."
+        }
+      }
+    },
+    "example_call": {
+      "student_name": "Aarav",
+      "list_name": "Weekend AI Events",
+      "event_ids": ["evt_ai_clinic_001", "evt_web_sprint_002"]
+    }
+  }
+]
