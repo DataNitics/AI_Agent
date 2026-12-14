@@ -8,7 +8,26 @@ A minimal hackathon tool-calling agent that searches public campus events and sa
 node agent-loop.js
 ```
 
+Run the runaway-guard tests:
+
+```powershell
+node tests/runaway-test.js
+```
+
 When the agent requests `save_event_shortlist`, the terminal prints the tool name, arguments, and reason, then waits for you to type `approve` or `reject`.
+
+## Default limits
+
+Runaway protection budgets are defined in `DEFAULT_LIMITS` inside [agent-loop.js](agent-loop.js) and checked before every model call and tool call:
+
+| Limit | Default | Stop reason |
+| --- | --- | --- |
+| `maxTurns` | `8` | `max_turns` |
+| `maxToolCalls` | `12` | `max_tool_calls` |
+| `maxCallsPerTool` | `4` | `max_calls_per_tool` |
+| `maxMs` | `30000` (30s) | `timeout` |
+| `maxFailures` | `2` | `too_many_failures` |
+| `maxConcurrency` | `1` | Bounds parallel tool execution per turn |
 
 ## Tool safety policy
 

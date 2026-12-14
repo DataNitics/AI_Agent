@@ -20,6 +20,16 @@ const TOOL_POLICY = {
   update_database: 'disabled'
 };
 
+// Default runaway-protection budgets enforced inside the call-result loop.
+const DEFAULT_LIMITS = {
+  maxTurns: 8,
+  maxToolCalls: 12,
+  maxCallsPerTool: 4,
+  maxMs: 30000,
+  maxFailures: 2,
+  maxConcurrency: 1
+};
+
 // Safe read-only mock data for local testing without paid APIs.
 const MOCK_EVENTS = [
   {
@@ -145,6 +155,7 @@ async function executeToolCall(toolCall, approvalHandler = askForApproval) {
     if (!approved) {
       return {
         ok: false,
+        rejected: true,
         error: 'Human rejected this tool call',
         tool: toolName
       };
@@ -153,6 +164,22 @@ async function executeToolCall(toolCall, approvalHandler = askForApproval) {
 
   const result = await tool(args);
   return { ok: true, result };
+}
+
+function checkBudget(state, limits, startedAt) {
+  if (state.turns >= limits.maxTurns) {
+    return 'max_turns';
+  }
+  if (state.toolCalls >= limits.maxToolCalls) {
+    return 'max_tool_calls';
+  }
+  if (Date.now() - startedAt > limits.maxMs) {
+    return 'timeout';
+  }
+  if (state.failures >= limits.maxFailures) {
+    return 'too_many_failures';
+  }
+  return null;
 }
 
 // Mock model call to demonstrate the full call-result loop with an approval gate offline.
@@ -247,45 +274,111 @@ async function callModel({ messages, tools: toolSchemas }) {
   };
 }
 
-async function runAgent(userMessage, maxSteps = 5, approvalHandler = askForApproval) {
-  const messages = [{ role: 'user', content: userMessage }];
+async function runAgent(userMessage, options = {}) {
+  const limits = { ...DEFAULT_LIMITS, ...(options.limits || {}) };
+  const approvalHandler = options.approvalHandler || askForApproval;
+  const modelFn = options.modelFn || callModel;
+  const toolExecutor = options.toolExecutor || executeToolCall;
+  const quiet = Boolean(options.quiet);
+  const log = quiet ? () => {} : console.log;
 
-  for (let step = 1; step <= maxSteps; step++) {
-    const response = await callModel({
-      messages,
+  const startedAt = Date.now();
+  const state = {
+    turns: 0,
+    toolCalls: 0,
+    toolCallsByName: {},
+    failures: 0,
+    messages: [{ role: 'user', content: userMessage }]
+  };
+
+  while (true) {
+    const preModelStop = checkBudget(state, limits, startedAt);
+    if (preModelStop) {
+      return { status: 'stopped', reason: preModelStop, state };
+    }
+
+    state.turns += 1;
+    const response = await modelFn({
+      messages: state.messages,
       tools: availableTools
     });
 
-    console.log(`\n--- Step ${step} ---`);
-    console.log('MODEL:', response.message);
-    console.log('TOOL CALLS:', response.toolCalls);
+    log(`\n--- Step ${state.turns} ---`);
+    log('MODEL:', response.message);
+    log('TOOL CALLS:', response.toolCalls);
 
-    messages.push(response.message);
+    state.messages.push(response.message);
 
     if (!response.toolCalls || response.toolCalls.length === 0) {
-      return response.message.content;
+      return {
+        status: 'completed',
+        answer: response.message.content,
+        state
+      };
     }
 
-    for (const call of response.toolCalls) {
-      const result = await executeToolCall(call, approvalHandler);
-      console.log('TOOL RESULT:', result);
+    const batchSize = Math.max(1, limits.maxConcurrency);
+    for (let i = 0; i < response.toolCalls.length; i += batchSize) {
+      const batch = response.toolCalls.slice(i, i + batchSize);
 
-      messages.push({
-        role: 'tool',
-        toolCallId: call.id,
-        name: call.name,
-        content: JSON.stringify(result)
-      });
+      for (const call of batch) {
+        const preToolStop = checkBudget(state, limits, startedAt);
+        if (preToolStop) {
+          return { status: 'stopped', reason: preToolStop, state };
+        }
+
+        const countForTool = state.toolCallsByName[call.name] || 0;
+        if (countForTool >= limits.maxCallsPerTool) {
+          return { status: 'stopped', reason: 'max_calls_per_tool', state };
+        }
+
+        state.toolCalls += 1;
+        state.toolCallsByName[call.name] = countForTool + 1;
+      }
+
+      const settled = await Promise.all(
+        batch.map(async (call) => {
+          try {
+            return { call, result: await toolExecutor(call, approvalHandler) };
+          } catch (err) {
+            return {
+              call,
+              result: {
+                ok: false,
+                error: err.message,
+                tool: call.name
+              }
+            };
+          }
+        })
+      );
+
+      for (const { call, result } of settled) {
+        log('TOOL RESULT:', result);
+
+        if (!result.ok && !result.rejected) {
+          state.failures += 1;
+        }
+
+        state.messages.push({
+          role: 'tool',
+          toolCallId: call.id,
+          name: call.name,
+          content: JSON.stringify(result)
+        });
+      }
     }
   }
-
-  throw new Error(`Agent stopped after reaching maxSteps (${maxSteps}).`);
 }
 
 if (require.main === module) {
   runAgent('Find AI campus events in Bengaluru on 2026-09-21 and save a shortlist.')
-    .then((finalAnswer) => {
-      console.log('\nFINAL ANSWER:\n' + finalAnswer);
+    .then((outcome) => {
+      if (outcome.status === 'stopped') {
+        console.log(`\nSTOPPED (${outcome.reason}) after ${outcome.state.turns} turn(s).`);
+        return;
+      }
+      console.log('\nFINAL ANSWER:\n' + outcome.answer);
     })
     .catch((err) => {
       console.error('AGENT ERROR:', err.message);
@@ -297,6 +390,7 @@ module.exports = {
   runAgent,
   executeToolCall,
   getToolPolicy,
+  DEFAULT_LIMITS,
   TOOL_POLICY,
   tools,
   callModel
