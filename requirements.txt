@@ -1,0 +1,6 @@
+# No third-party packages are required for the offline Python demo.
+# Python 3.10+ standard library only.
+#
+# When connecting a live LLM later, uncomment the SDK you want:
+# google-genai>=1.0.0
+# openai>=1.0.0

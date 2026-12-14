@@ -8,55 +8,54 @@ It runs completely offline using a mock model and mock event data, so anyone can
 
 ## Setup
 
-**Requirements:** [Node.js 18 or newer](https://nodejs.org/) (check with `node --version`).
-
-No `npm install` or `.env` file is needed.
+You can run this project with **Python 3.10+** *or* **Node.js 18+** — no package installs or `.env` files are needed for the offline demo.
 
 1. Clone or open the repo folder:
    ```powershell
    git clone <your-repo-url>
    cd AI_Agent
    ```
-2. Verify Node.js is installed:
+2. Check your runtime:
    ```powershell
-   node --version
+   python --version   # Python 3.10+
+   node --version     # Node.js 18+
    ```
 
 ---
 
 ## How to use
 
-### 1. Interactive mode (easiest)
+### Python (no pip install needed)
 ```powershell
+# Interactive mode (press Enter for default demo)
+python agent_loop.py
+
+# Pass a request directly
+python agent_loop.py "Find AI events in Pune on 2026-09-22"
+
+# Run the tests
+python -m unittest tests/test_runaway.py -v
+```
+
+### Node.js (no npm install needed)
+```powershell
+# Interactive mode
 npm start
-```
-*(or `node agent-loop.js`)*
 
-- Type a request (for example: `Find AI events in Pune on 2026-09-22`) or press **Enter** to run the default demo.
-- Safe read-only searches run automatically.
-- Before any write action (`save_event_shortlist`), the agent pauses and shows you:
-  - The tool name
-  - The exact arguments
-  - Why it wants to call the tool
-- Type `approve` (or `y`) to save the shortlist, or `reject` (or `n`) to cancel safely.
-
-### 2. Pass a request directly
-```powershell
+# Pass a request directly
 node agent-loop.js "Find open source events in Bengaluru on 2026-09-21"
-```
 
-### 3. Run the one-command demo
-```powershell
+# One-command demo
 npm run demo
-```
 
-### 4. Run the runaway-guard tests
-```powershell
+# Run the runaway-guard tests
 npm test
 ```
-*(or `node tests/runaway-test.js`)*
 
-This checks that looping prompts stop safely on `max_turns`, `max_tool_calls`, `max_calls_per_tool`, `too_many_failures`, and `timeout`.
+Both versions share the same [tools/tool_schemas.json](tools/tool_schemas.json), safety policy, approval gate, and runaway limits:
+- Safe read-only searches run automatically.
+- Before any write action (`save_event_shortlist`), the agent pauses and shows the tool name, arguments, and reason.
+- Type `approve` (or `y`) to save the shortlist, or `reject` (or `n`) to cancel safely.
 
 ---
 
@@ -110,12 +109,15 @@ I would use a plain script for fixed, deterministic jobs: nightly import and val
 
 ## Files
 
+- [agent_loop.py](agent_loop.py) — Python interactive CLI, call-result loop, approval gate, and runaway limits.
+- [agent-loop.js](agent-loop.js) — Node.js interactive CLI, call-result loop, approval gate, and runaway limits.
+- [tools/tool_schemas.json](tools/tool_schemas.json) — shared JSON schemas with `risk`, `policy`, `input_schema`, `output_schema`, and `example_call`.
+- [tests/test_runaway.py](tests/test_runaway.py) — Python unit tests (runaway guards, approval/rejection, disabled tool).
+- [tests/runaway-test.js](tests/runaway-test.js) — Node.js tests verifying all runaway stop reasons.
+- [requirements.txt](requirements.txt) — Python dependency notes (stdlib-only for offline demo).
 - [package.json](package.json) — convenient `npm start`, `npm run demo`, and `npm test` scripts.
 - [docs/agent-tools.md](docs/agent-tools.md) — initial tool plan and scope boundary.
 - [docs/agent-vs-script.txt](docs/agent-vs-script.txt) — agent vs script decision note.
-- [tools/tool_schemas.json](tools/tool_schemas.json) — JSON schemas with `risk`, `policy`, `input_schema`, `output_schema`, and `example_call`.
-- [agent-loop.js](agent-loop.js) — interactive CLI, call-result loop, approval gate, and runaway limits.
-- [tests/runaway-test.js](tests/runaway-test.js) — tests verifying all runaway stop reasons.
 
 ## Connecting a real LLM later
 
