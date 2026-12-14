@@ -1,6 +1,5 @@
-# No third-party packages are required for the offline Python demo.
-# Python 3.10+ standard library only.
-#
-# When connecting a live LLM later, uncomment the SDK you want:
+langgraph>=0.2.0
+
+# Optional live LLM SDKs (uncomment when replacing the offline mock call_model):
 # google-genai>=1.0.0
 # openai>=1.0.0

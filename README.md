@@ -25,7 +25,22 @@ You can run this project with **Python 3.10+** *or* **Node.js 18+** — no packa
 
 ## How to use
 
-### Python (no pip install needed)
+### Python (LangGraph + plain Python)
+Install the LangGraph dependency (one package):
+```powershell
+pip install -r requirements.txt
+
+# Run the LangGraph StateGraph agent
+python langgraph_agent.py
+
+# Or run a request directly
+python langgraph_agent.py "Find AI events in Pune on 2026-09-22"
+
+# Run the LangGraph tests
+python -m unittest tests/test_langgraph_agent.py -v
+```
+
+You can also run the zero-dependency stdlib version:
 ```powershell
 # Interactive mode (press Enter for default demo)
 python agent_loop.py
@@ -109,12 +124,14 @@ I would use a plain script for fixed, deterministic jobs: nightly import and val
 
 ## Files
 
-- [agent_loop.py](agent_loop.py) — Python interactive CLI, call-result loop, approval gate, and runaway limits.
+- [langgraph_agent.py](langgraph_agent.py) — LangGraph `StateGraph` agent loop using `TOOL_POLICY`, approval gate, and `DEFAULT_LIMITS`.
+- [agent_loop.py](agent_loop.py) — plain Python interactive CLI, call-result loop, approval gate, and runaway limits.
 - [agent-loop.js](agent-loop.js) — Node.js interactive CLI, call-result loop, approval gate, and runaway limits.
 - [tools/tool_schemas.json](tools/tool_schemas.json) — shared JSON schemas with `risk`, `policy`, `input_schema`, `output_schema`, and `example_call`.
+- [tests/test_langgraph_agent.py](tests/test_langgraph_agent.py) — Python tests for the LangGraph `StateGraph` agent.
 - [tests/test_runaway.py](tests/test_runaway.py) — Python unit tests (runaway guards, approval/rejection, disabled tool).
 - [tests/runaway-test.js](tests/runaway-test.js) — Node.js tests verifying all runaway stop reasons.
-- [requirements.txt](requirements.txt) — Python dependency notes (stdlib-only for offline demo).
+- [requirements.txt](requirements.txt) — Python dependencies (`langgraph>=0.2.0`).
 - [package.json](package.json) — convenient `npm start`, `npm run demo`, and `npm test` scripts.
 - [docs/agent-tools.md](docs/agent-tools.md) — initial tool plan and scope boundary.
 - [docs/agent-vs-script.txt](docs/agent-vs-script.txt) — agent vs script decision note.
