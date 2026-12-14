@@ -1,0 +1,21 @@
+{
+  "name": "campus-event-helper-agent",
+  "version": "1.0.0",
+  "description": "A beginner-friendly tool-calling AI agent with JSON schemas, a human approval gate, and runaway limits.",
+  "main": "agent-loop.js",
+  "scripts": {
+    "start": "node agent-loop.js",
+    "demo": "node agent-loop.js \"Find AI campus events in Bengaluru on 2026-09-21 and save a shortlist.\"",
+    "test": "node tests/runaway-test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "ai-agent",
+    "tool-calling",
+    "human-in-the-loop",
+    "safety"
+  ],
+  "license": "MIT"
+}

@@ -30,6 +30,9 @@ const DEFAULT_LIMITS = {
   maxConcurrency: 1
 };
 
+const DEFAULT_PROMPT =
+  'Find AI campus events in Bengaluru on 2026-09-21 and save a shortlist.';
+
 // Safe read-only mock data for local testing without paid APIs.
 const MOCK_EVENTS = [
   {
@@ -111,18 +114,46 @@ function getToolPolicy(toolName) {
   return TOOL_POLICY[toolName] || 'disabled';
 }
 
+// Parse simple search fields from a natural-language prompt for the offline mock model.
+function parseSearchArgs(userText) {
+  const lower = userText.toLowerCase();
+
+  let city = 'Bengaluru';
+  for (const candidate of ['Bengaluru', 'Pune', 'Delhi', 'Jaipur']) {
+    if (lower.includes(candidate.toLowerCase())) {
+      city = candidate;
+      break;
+    }
+  }
+
+  const dateMatch = userText.match(/\b\d{4}-\d{2}-\d{2}\b/);
+  const date = dateMatch ? dateMatch[0] : '2026-09-21';
+
+  let topic = 'AI';
+  for (const candidate of ['open source', 'web3', 'design', 'finance', 'AI']) {
+    if (lower.includes(candidate.toLowerCase())) {
+      topic = candidate;
+      break;
+    }
+  }
+
+  return { city, date, topic, max_results: 5 };
+}
+
 async function askForApproval(toolName, args, reason) {
   console.log('\n=== APPROVAL NEEDED ===');
-  console.log('Tool:', toolName);
-  console.log('Args:', JSON.stringify(args, null, 2));
+  console.log('Tool:  ', toolName);
+  console.log('Args:  ', JSON.stringify(args, null, 2));
   if (reason) {
     console.log('Reason:', reason);
   }
 
   const rl = readline.createInterface({ input, output });
   try {
-    const choice = (await rl.question('Type approve or reject: ')).trim().toLowerCase();
-    return choice === 'approve';
+    const choice = (await rl.question('Approve this action? (approve / reject) [or y / n]: '))
+      .trim()
+      .toLowerCase();
+    return choice === 'approve' || choice === 'y' || choice === 'yes';
   } finally {
     rl.close();
   }
@@ -197,18 +228,17 @@ async function callModel({ messages, tools: toolSchemas }) {
       };
     }
 
+    const searchArgs = parseSearchArgs(lastMessage.content);
     return {
-      message: { role: 'assistant', content: 'Let me check open campus events for you.' },
+      message: {
+        role: 'assistant',
+        content: `Let me search for ${searchArgs.topic} events in ${searchArgs.city} on ${searchArgs.date}.`
+      },
       toolCalls: [
         {
           id: 'call_001',
           name: 'search_campus_events',
-          arguments: {
-            city: 'Bengaluru',
-            date: '2026-09-21',
-            topic: 'AI',
-            max_results: 5
-          }
+          arguments: searchArgs
         }
       ]
     };
@@ -221,24 +251,31 @@ async function callModel({ messages, tools: toolSchemas }) {
 
     if (!payload.ok || result.error) {
       return {
-        message: { role: 'assistant', content: `I could not find events: ${result.error}` },
+        message: {
+          role: 'assistant',
+          content: `I could not find matching events: ${result.error}`
+        },
         toolCalls: []
       };
     }
 
+    const summary = result.events
+      .map((e) => `- ${e.title} (${e.date}, ${e.venue})`)
+      .join('\n');
+
     return {
       message: {
         role: 'assistant',
-        content: 'I found matching events. I will ask for approval before saving your shortlist.'
+        content: `I found:\n${summary}\nAsking for approval before saving your shortlist.`
       },
       toolCalls: [
         {
           id: 'call_002',
           name: 'save_event_shortlist',
-          reason: 'Saves the found AI events to a named shortlist for later review.',
+          reason: 'Saves the matching events to a named shortlist for later review.',
           arguments: {
             student_name: 'Aarav',
-            list_name: 'Weekend AI Events',
+            list_name: 'Campus Event Shortlist',
             event_ids: result.events.map((e) => e.event_id)
           }
         }
@@ -304,8 +341,12 @@ async function runAgent(userMessage, options = {}) {
     });
 
     log(`\n--- Step ${state.turns} ---`);
-    log('MODEL:', response.message);
-    log('TOOL CALLS:', response.toolCalls);
+    log('MODEL:', response.message.content);
+    if (response.toolCalls && response.toolCalls.length > 0) {
+      for (const call of response.toolCalls) {
+        log(`TOOL CALL: ${call.name} (${getToolPolicy(call.name)})`, call.arguments);
+      }
+    }
 
     state.messages.push(response.message);
 
@@ -371,25 +412,58 @@ async function runAgent(userMessage, options = {}) {
   }
 }
 
+function printBanner() {
+  console.log('============================================');
+  console.log('  Campus Event Helper Agent (Offline Demo)  ');
+  console.log('============================================');
+  console.log('Sample events you can search:');
+  for (const event of MOCK_EVENTS) {
+    console.log(`  - ${event.topic} | ${event.city} | ${event.date} (${event.title})`);
+  }
+  console.log('');
+}
+
+async function main() {
+  printBanner();
+
+  const argPrompt = process.argv.slice(2).join(' ').trim();
+  let userMessage = argPrompt;
+
+  if (!userMessage) {
+    const rl = readline.createInterface({ input, output });
+    try {
+      const answer = (
+        await rl.question(`What events are you looking for?\n(Press Enter for default: "${DEFAULT_PROMPT}")\n> `)
+      ).trim();
+      userMessage = answer || DEFAULT_PROMPT;
+    } finally {
+      rl.close();
+    }
+  }
+
+  console.log(`\nUSER: ${userMessage}`);
+
+  const outcome = await runAgent(userMessage);
+  if (outcome.status === 'stopped') {
+    console.log(`\nSTOPPED (${outcome.reason}) after ${outcome.state.turns} turn(s).`);
+    return;
+  }
+
+  console.log('\nFINAL ANSWER:\n' + outcome.answer);
+}
+
 if (require.main === module) {
-  runAgent('Find AI campus events in Bengaluru on 2026-09-21 and save a shortlist.')
-    .then((outcome) => {
-      if (outcome.status === 'stopped') {
-        console.log(`\nSTOPPED (${outcome.reason}) after ${outcome.state.turns} turn(s).`);
-        return;
-      }
-      console.log('\nFINAL ANSWER:\n' + outcome.answer);
-    })
-    .catch((err) => {
-      console.error('AGENT ERROR:', err.message);
-      process.exitCode = 1;
-    });
+  main().catch((err) => {
+    console.error('AGENT ERROR:', err.message);
+    process.exitCode = 1;
+  });
 }
 
 module.exports = {
   runAgent,
   executeToolCall,
   getToolPolicy,
+  parseSearchArgs,
   DEFAULT_LIMITS,
   TOOL_POLICY,
   tools,
