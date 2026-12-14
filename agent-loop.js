@@ -1,10 +1,24 @@
 const fs = require('fs');
 const path = require('path');
+const readline = require('readline/promises');
+const { stdin: input, stdout: output } = require('process');
 
 // Load tool schemas from the visible schema file so tool boundaries stay in one place.
 const schemasPath = path.join(__dirname, 'tools', 'tool_schemas.json');
 const allSchemas = JSON.parse(fs.readFileSync(schemasPath, 'utf8'));
-const availableTools = allSchemas.filter((schema) => schema.name === 'search_campus_events');
+const availableTools = allSchemas.filter((schema) =>
+  ['search_campus_events', 'save_event_shortlist'].includes(schema.name)
+);
+
+// Approval policy for every tool in this repo: safe | approval_required | disabled
+const TOOL_POLICY = {
+  search_campus_events: 'safe',
+  get_event_details: 'safe',
+  save_event_shortlist: 'approval_required',
+  send_message: 'disabled',
+  make_payment: 'disabled',
+  update_database: 'disabled'
+};
 
 // Safe read-only mock data for local testing without paid APIs.
 const MOCK_EVENTS = [
@@ -37,6 +51,8 @@ const MOCK_EVENTS = [
   }
 ];
 
+const SAVED_SHORTLISTS = [];
+
 // Trusted local tool implementations (kept separate from the loop logic).
 const tools = {
   search_campus_events: async ({ city, date, topic, max_results }) => {
@@ -56,15 +72,95 @@ const tools = {
       events: matches,
       error: matches.length === 0 ? 'No matching events found.' : ''
     };
+  },
+
+  save_event_shortlist: async ({ student_name, list_name, event_ids }) => {
+    if (!student_name || !list_name || !Array.isArray(event_ids) || event_ids.length === 0) {
+      return {
+        shortlist_id: '',
+        saved_count: 0,
+        status: 'failed',
+        error: 'student_name, list_name, and non-empty event_ids are required.'
+      };
+    }
+
+    const shortlist_id = `sl_${SAVED_SHORTLISTS.length + 1}`;
+    const record = { shortlist_id, student_name, list_name, event_ids };
+    SAVED_SHORTLISTS.push(record);
+
+    return {
+      shortlist_id,
+      saved_count: event_ids.length,
+      status: 'saved',
+      error: ''
+    };
   }
 };
 
-// Mock model call to demonstrate the full call-result loop offline.
+function getToolPolicy(toolName) {
+  return TOOL_POLICY[toolName] || 'disabled';
+}
+
+async function askForApproval(toolName, args, reason) {
+  console.log('\n=== APPROVAL NEEDED ===');
+  console.log('Tool:', toolName);
+  console.log('Args:', JSON.stringify(args, null, 2));
+  if (reason) {
+    console.log('Reason:', reason);
+  }
+
+  const rl = readline.createInterface({ input, output });
+  try {
+    const choice = (await rl.question('Type approve or reject: ')).trim().toLowerCase();
+    return choice === 'approve';
+  } finally {
+    rl.close();
+  }
+}
+
+async function executeToolCall(toolCall, approvalHandler = askForApproval) {
+  const toolName = toolCall.name;
+  const args = toolCall.arguments || {};
+  const policy = getToolPolicy(toolName);
+
+  if (policy === 'disabled') {
+    return {
+      ok: false,
+      error: `Tool is disabled by policy: ${toolName}`,
+      tool: toolName
+    };
+  }
+
+  const tool = tools[toolName];
+  if (!tool) {
+    return {
+      ok: false,
+      error: `Unknown tool: ${toolName}`,
+      tool: toolName
+    };
+  }
+
+  if (policy === 'approval_required') {
+    const approved = await approvalHandler(toolName, args, toolCall.reason);
+    if (!approved) {
+      return {
+        ok: false,
+        error: 'Human rejected this tool call',
+        tool: toolName
+      };
+    }
+  }
+
+  const result = await tool(args);
+  return { ok: true, result };
+}
+
+// Mock model call to demonstrate the full call-result loop with an approval gate offline.
 // Replace this function with your real LLM SDK call when ready.
 async function callModel({ messages, tools: toolSchemas }) {
   const lastMessage = messages[messages.length - 1];
 
-  // Turn 1: user asked for events, so model requests the read-only tool.
+  // Turn 1: search events (safe read-only tool).
   if (lastMessage.role === 'user') {
     const schemaNames = toolSchemas.map((t) => t.name);
     if (!schemaNames.includes('search_campus_events')) {
@@ -91,21 +187,55 @@ async function callModel({ messages, tools: toolSchemas }) {
     };
   }
 
-  // Turn 2: model receives the tool result and produces a final answer.
-  if (lastMessage.role === 'tool') {
-    const parsed = JSON.parse(lastMessage.content);
-    if (parsed.error) {
+  // Turn 2: after reading events, request write tool (approval_required).
+  if (lastMessage.role === 'tool' && lastMessage.name === 'search_campus_events') {
+    const payload = JSON.parse(lastMessage.content);
+    const result = payload.ok ? payload.result : payload;
+
+    if (!payload.ok || result.error) {
       return {
-        message: { role: 'assistant', content: `I could not find events: ${parsed.error}` },
+        message: { role: 'assistant', content: `I could not find events: ${result.error}` },
         toolCalls: []
       };
     }
 
-    const lines = parsed.events.map((e) => `- ${e.title} (${e.date}, ${e.venue})`);
     return {
       message: {
         role: 'assistant',
-        content: `Here are the open campus events I found:\n${lines.join('\n')}`
+        content: 'I found matching events. I will ask for approval before saving your shortlist.'
+      },
+      toolCalls: [
+        {
+          id: 'call_002',
+          name: 'save_event_shortlist',
+          reason: 'Saves the found AI events to a named shortlist for later review.',
+          arguments: {
+            student_name: 'Aarav',
+            list_name: 'Weekend AI Events',
+            event_ids: result.events.map((e) => e.event_id)
+          }
+        }
+      ]
+    };
+  }
+
+  // Turn 3: handle either approval + saved result or human rejection.
+  if (lastMessage.role === 'tool' && lastMessage.name === 'save_event_shortlist') {
+    const payload = JSON.parse(lastMessage.content);
+    if (!payload.ok) {
+      return {
+        message: {
+          role: 'assistant',
+          content: `Shortlist was not saved (${payload.error}). No changes were made.`
+        },
+        toolCalls: []
+      };
+    }
+
+    return {
+      message: {
+        role: 'assistant',
+        content: `Saved shortlist "${payload.result.shortlist_id}" with ${payload.result.saved_count} event(s).`
       },
       toolCalls: []
     };
@@ -117,7 +247,7 @@ async function callModel({ messages, tools: toolSchemas }) {
   };
 }
 
-async function runAgent(userMessage, maxSteps = 5) {
+async function runAgent(userMessage, maxSteps = 5, approvalHandler = askForApproval) {
   const messages = [{ role: 'user', content: userMessage }];
 
   for (let step = 1; step <= maxSteps; step++) {
@@ -137,12 +267,7 @@ async function runAgent(userMessage, maxSteps = 5) {
     }
 
     for (const call of response.toolCalls) {
-      const tool = tools[call.name];
-      if (!tool) {
-        throw new Error(`Unknown tool: ${call.name}`);
-      }
-
-      const result = await tool(call.arguments);
+      const result = await executeToolCall(call, approvalHandler);
       console.log('TOOL RESULT:', result);
 
       messages.push({
@@ -158,7 +283,7 @@ async function runAgent(userMessage, maxSteps = 5) {
 }
 
 if (require.main === module) {
-  runAgent('What AI campus events are open in Bengaluru on 2026-09-21?')
+  runAgent('Find AI campus events in Bengaluru on 2026-09-21 and save a shortlist.')
     .then((finalAnswer) => {
       console.log('\nFINAL ANSWER:\n' + finalAnswer);
     })
@@ -168,4 +293,11 @@ if (require.main === module) {
     });
 }
 
-module.exports = { runAgent, tools, callModel };
+module.exports = {
+  runAgent,
+  executeToolCall,
+  getToolPolicy,
+  TOOL_POLICY,
+  tools,
+  callModel
+};
