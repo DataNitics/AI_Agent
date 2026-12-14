@@ -1,0 +1,17 @@
+Agent vs script note
+
+Project: Campus Event Helper
+
+Why the main flow needs an agent:
+The campus event helper needs an agent because student requests can be vague (missing city, date, or topic), and the next tool call depends on what previous event searches return.
+
+Why an agent fits here:
+- Decides whether to call search_campus_events, get_event_details, or save_event_shortlist based on the user request and prior results.
+- Ranks and summarizes messy event descriptions into a concise answer.
+
+Parts of this app that should stay as scripts:
+1. Nightly import and schema validation of public campus events into the local dataset.
+2. Scheduled CSV export or digest generation of saved event shortlists.
+
+When the agent should stop and ask the user instead of continuing:
+- Before calling save_event_shortlist (or any write action), stop and ask the user to approve the exact student_name, list_name, and event_ids — and if the user's request is missing the city, date, or topic, ask a clarifying question instead of guessing.

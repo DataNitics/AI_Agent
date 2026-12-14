@@ -45,5 +45,7 @@ Every tool is classified in [tools/tool_schemas.json](tools/tool_schemas.json) a
 ## Files
 
 - [docs/agent-tools.md](docs/agent-tools.md) — initial tool plan and scope boundary.
+- [docs/agent-vs-script.txt](docs/agent-vs-script.txt) — why the main flow uses an agent and which parts stay as scripts.
 - [tools/tool_schemas.json](tools/tool_schemas.json) — JSON schemas with `risk`, `policy`, `input_schema`, `output_schema`, and `example_call`.
-- [agent-loop.js](agent-loop.js) — call-result loop with pre-execution approval gate and per-turn logging.
+- [agent-loop.js](agent-loop.js) — call-result loop with pre-execution approval gate, runaway limits, and per-turn logging.
+- [tests/runaway-test.js](tests/runaway-test.js) — tests verifying the agent stops safely on runaway loops.
